@@ -19,12 +19,13 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies
-        run: pip install requests
+        run: pip install requests nostr-sdk
       - name: Run BTC AI Agent
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           LIGHTNING_ADDRESS: ${{ secrets.LIGHTNING_ADDRESS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOSTR_NSEC: ${{ secrets.NOSTR_NSEC }}
         run: python agent.py
       - name: Save Solved History
         run: |
