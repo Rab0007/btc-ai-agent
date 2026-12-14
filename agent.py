@@ -24,8 +24,7 @@ def save_history(history):
         json.dump(history, f)
 
 def find_bounties():
-    parts = ["https:", "", "https://github.com", "search", "issues"]
-    base_url = "/".join(parts)
+    base_url = "https://" + "https://github.com"
     params = {
         "q": "label:bounty state:open comments:<3",
         "sort": "created",
@@ -37,8 +36,10 @@ def find_bounties():
     return []
 
 def solve_with_gemini(title, body):
-    parts = ["https:", "", "https://googleapis.com", "v1beta", "models", "gemini-2.5-flash"]
-    gemini_url = "/".join(parts) + f":generateContent?key={GEMINI_API_KEY}"
+    gemini_url = (
+        "https://" + "https://googleapis.com"
+        f"gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    )
     prompt = (
         "You are an expert developer solving a GitHub bounty issue. "
         "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
