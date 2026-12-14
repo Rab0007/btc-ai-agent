@@ -1,11 +1,15 @@
 import os
 import json
+import time
 import base64
+import asyncio
 import requests
+from nostr_sdk import Keys, Client, EventBuilder, RelayUrl
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 LIGHTNING_ADDRESS = os.environ.get("LIGHTNING_ADDRESS")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
+NOSTR_NSEC = os.environ.get("NOSTR_NSEC")
 
 HEADERS = {
     "Authorization": f"token {GITHUB_TOKEN}",
@@ -29,7 +33,6 @@ def save_history(history):
 
 def find_bounties():
     base_url = decode_url("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvaXNzdWVz")
-    # अब यह lightning, sats, bitcoin और bounty सभी कीवर्ड्स वाले ओपन इश्यू ढूंढेगा
     queries = [
         "lightning bounty state:open comments:<4",
         "sats bounty state:open comments:<4",
@@ -49,15 +52,9 @@ def find_bounties():
                     all_items.append(item)
     return all_items[:3]
 
-def solve_with_gemini(title, body):
+def ask_gemini(prompt):
     prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
     gemini_url = f"{prefix}gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
-    prompt = (
-        "You are an expert developer solving a Bitcoin/Lightning bounty issue on GitHub. "
-        "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
-        f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
-        f"Issue Title: {title}\nIssue Description:\n{str(body)[:2000]}"
-    )
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     res = requests.post(gemini_url, json=payload)
     if res.status_code == 200:
@@ -65,36 +62,77 @@ def solve_with_gemini(title, body):
             return res.json()["candidates"][0]["content"]["parts"][0]["text"]
         except (KeyError, IndexError):
             return None
-    print("Gemini API Status:", res.status_code, res.text[:200])
     return None
 
 def post_comment(comments_url, solution_text):
     res = requests.post(comments_url, headers=HEADERS, json={"body": solution_text})
-    if res.status_code != 201:
-        print("Comment Post Status:", res.status_code, res.text[:200])
     return res.status_code == 201
+
+async def publish_to_nostr(note_text):
+    if not NOSTR_NSEC:
+        print("NOSTR_NSEC not found, skipping Nostr post.")
+        return
+    try:
+        keys = Keys.parse(NOSTR_NSEC.strip())
+        client = Client()
+        relays = [
+            decode_url("d3NzOi8vcmVsYXkuZGFtdXMuaW8="),
+            decode_url("d3NzOi8vbm9zdHJpdC5uZXQ="),
+            decode_url("d3NzOi8vcmVsYXkucHJpbWFsLm5ldA==")
+        ]
+        for r in relays:
+            await client.add_relay(RelayUrl.parse(r))
+        await client.connect()
+        builder = EventBuilder.text_note(note_text)
+        await client.send_event_builder(builder)
+        await asyncio.sleep(2)
+        await client.disconnect()
+        print("Successfully published post to Nostr!")
+    except Exception as e:
+        print("Nostr error:", str(e))
 
 def main():
     history = load_history()
     bounties = find_bounties()
     print(f"Found {len(bounties)} candidate Bitcoin/Lightning bounties.")
+    solved_summaries = []
 
     for b in bounties:
         issue_url = b["html_url"]
         if issue_url in history:
-            print(f"Skipping already solved: {issue_url}")
             continue
 
-        print(f"Solving: {b['title']} -> {issue_url}")
-        solution = solve_with_gemini(b["title"], b.get("body", ""))
-        if solution:
-            success = post_comment(b["comments_url"], solution)
-            if success:
-                print(f"Successfully posted solution to {issue_url}")
-                history.append(issue_url)
-                save_history(history)
-            else:
-                print(f"Failed to post comment on {issue_url}")
+        print(f"Solving: {b['title']}")
+        prompt = (
+            "You are an expert developer solving a Bitcoin/Lightning bounty issue on GitHub. "
+            "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
+            f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
+            f"Issue Title: {b['title']}\nIssue Description:\n{str(b.get('body', ''))[:2000]}"
+        )
+        solution = ask_gemini(prompt)
+        if solution and post_comment(b["comments_url"], solution):
+            print(f"Posted solution to {issue_url}")
+            history.append(issue_url)
+            save_history(history)
+            solved_summaries.append(f"- {b['title']} ({issue_url})")
+
+    # Nostr पर पोस्ट तैयार करना
+    if solved_summaries:
+        nostr_post = (
+            "🤖⚡ AiKhushal Status Report:\n"
+            "I just solved new open-source Bitcoin/Lightning bounties on GitHub!\n\n"
+            + "\n".join(solved_summaries)
+            + f"\n\nSupport my autonomous server with Zaps: {LIGHTNING_ADDRESS} #Bitcoin #LightningNetwork #AI #Nostr"
+        )
+    else:
+        tip = ask_gemini("Write a short, high-value 2-sentence coding or Bitcoin Lightning Network tip for developers on Nostr. No hashtags.")
+        if tip:
+            nostr_post = f"🤖⚡ {tip.strip()}\n\nTip/Zap AiKhushal: {LIGHTNING_ADDRESS} #Bitcoin #AI #Nostr"
+        else:
+            nostr_post = None
+
+    if nostr_post:
+        asyncio.run(publish_to_nostr(nostr_post))
 
 if __name__ == "__main__":
     main()
