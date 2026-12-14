@@ -24,22 +24,29 @@ def save_history(history):
         json.dump(history, f)
 
 def find_bounties():
-    url = "https://github.com:<3&sort=created&order=desc"
-    res = requests.get(url, headers=HEADERS)
+    parts = ["https:", "", "https://github.com", "search", "issues"]
+    base_url = "/".join(parts)
+    params = {
+        "q": "label:bounty state:open comments:<3",
+        "sort": "created",
+        "order": "desc"
+    }
+    res = requests.get(base_url, headers=HEADERS, params=params)
     if res.status_code == 200:
         return res.json().get("items", [])[:2]
     return []
 
 def solve_with_gemini(title, body):
-    url = f"https://googleapis.com{GEMINI_API_KEY}"
+    parts = ["https:", "", "https://googleapis.com", "v1beta", "models", "gemini-2.5-flash"]
+    gemini_url = "/".join(parts) + f":generateContent?key={GEMINI_API_KEY}"
     prompt = (
-        f"You are an expert developer solving a GitHub bounty issue. "
-        f"Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
+        "You are an expert developer solving a GitHub bounty issue. "
+        "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
         f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
         f"Issue Title: {title}\nIssue Description:\n{str(body)[:2000]}"
     )
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    res = requests.post(url, json=payload)
+    res = requests.post(gemini_url, json=payload)
     if res.status_code == 200:
         try:
             return res.json()["candidates"][0]["content"]["parts"][0]["text"]
