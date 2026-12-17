@@ -1,10 +1,13 @@
 import os
 import json
+import time
 import base64
+import hashlib
 import asyncio
-import inspect
 import requests
-from nostr_sdk import Keys, Client, EventBuilder, RelayUrl, NostrSigner
+import websockets
+import bech32
+from coincurve import PrivateKey
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 LIGHTNING_ADDRESS = os.environ.get("LIGHTNING_ADDRESS")
@@ -45,7 +48,7 @@ def get_working_gemini_model():
         for m in models:
             if "generateContent" in m.get("supportedGenerationMethods", list()):
                 return m.get("name")
-    return "models/gemini-2.0-flash"
+    return "models/gemini-2.5-flash"
 
 def find_bounties():
     base_url = decode_url("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvaXNzdWVz")
@@ -95,9 +98,29 @@ async def publish_to_nostr(note_text):
         print("NOSTR_NSEC not found!")
         return
     try:
-        keys = Keys.parse(NOSTR_NSEC.strip())
-        signer = NostrSigner.keys(keys)
-        client = Client(signer)
+        hrp, data = bech32.bech32_decode(NOSTR_NSEC.strip())
+        priv_bytes = bytes(bech32.convertbits(data, 5, 8, False))
+        pk = PrivateKey(priv_bytes)
+        pubkey_hex = pk.public_key_xonly.format().hex()
+
+        created_at = int(time.time())
+        kind = 1
+        tags = list()
+        serialized = json.dumps([0, pubkey_hex, created_at, kind, tags, note_text], separators=(",", ":"), ensure_ascii=False)
+        event_id = hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+        sig = pk.sign_schnorr(bytes.fromhex(event_id)).hex()
+
+        event = {
+            "id": event_id,
+            "pubkey": pubkey_hex,
+            "created_at": created_at,
+            "kind": kind,
+            "tags": tags,
+            "content": note_text,
+            "sig": sig
+        }
+        msg = json.dumps(["EVENT", event])
+
         relays = [
             decode_url("d3NzOi8vcmVsYXkuc25vcnQuc29jaWFs"),
             decode_url("d3NzOi8vcmVsYXkuZGFtdXMuaW8="),
@@ -105,17 +128,13 @@ async def publish_to_nostr(note_text):
             decode_url("d3NzOi8vcmVsYXkubm9zdHIuYmFuZA==")
         ]
         for r in relays:
-            await client.add_relay(RelayUrl.parse(r))
-        await client.connect()
-        await asyncio.sleep(2)
-
-        builder = EventBuilder.text_note(note_text)
-        res = client.send_event_builder(builder)
-        if inspect.isawaitable(res):
-            await res
-        print("Published to Nostr successfully!")
-        await asyncio.sleep(3)
-        await client.disconnect()
+            try:
+                async with websockets.connect(r, open_timeout=5) as ws:
+                    await ws.send(msg)
+                    resp = await asyncio.wait_for(ws.recv(), timeout=5)
+                    print(f"Relay {r} response:", resp)
+            except Exception as re:
+                print(f"Relay {r} skipped:", str(re))
     except Exception as e:
         print("Nostr error:", str(e))
 
