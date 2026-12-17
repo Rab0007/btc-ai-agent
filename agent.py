@@ -2,6 +2,7 @@ import os
 import json
 import base64
 import asyncio
+import inspect
 import requests
 from nostr_sdk import Keys, Client, EventBuilder, RelayUrl, NostrSigner
 
@@ -54,7 +55,8 @@ def find_bounties():
 
 def ask_gemini(prompt):
     prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
-    gemini_url = f"{prefix}gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+    # लॉग्स में बताए गए नए मॉडल का उपयोग
+    gemini_url = f"{prefix}gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     res = requests.post(gemini_url, json=payload)
     if res.status_code == 200:
@@ -79,7 +81,12 @@ async def publish_to_nostr(note_text):
         return
     try:
         keys = Keys.parse(NOSTR_NSEC.strip())
-        signer = NostrSigner.keys(keys)
+        # नए और पुराने दोनों nostr-sdk वर्ज़न के साथ काम करने वाला Signer
+        if hasattr(NostrSigner, "keys"):
+            signer = NostrSigner.keys(keys)
+        else:
+            signer = NostrSigner(keys)
+
         client = Client(signer)
         relays = [
             decode_url("d3NzOi8vcmVsYXkuc25vcnQuc29jaWFs"),
@@ -91,9 +98,11 @@ async def publish_to_nostr(note_text):
             await client.add_relay(RelayUrl.parse(r))
         await client.connect()
         await asyncio.sleep(2)
+
         builder = EventBuilder.text_note(note_text)
-        output = await client.send_event_builder(builder)
-        print("Published to Nostr! Event ID:", output.id.to_bech32())
+        res = client.send_event_builder(builder)
+        output = await res if inspect.isawaitable(res) else res
+        print("Published to Nostr successfully!")
         await asyncio.sleep(3)
         await client.disconnect()
     except Exception as e:
