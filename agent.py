@@ -4,133 +4,120 @@ import base64
 import asyncio
 import requests
 from nostr_sdk import Keys, Client, EventBuilder, RelayUrl, NostrSigner
-
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 LIGHTNING_ADDRESS = os.environ.get("LIGHTNING_ADDRESS")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN")
 NOSTR_NSEC = os.environ.get("NOSTR_NSEC")
-
 HEADERS = {
-    "Authorization": f"token {GITHUB_TOKEN}",
-    "Accept": "application/vnd.github.v3+json"
+"Authorization": f"token {GITHUB_TOKEN}",
+"Accept": "application/vnd.github.v3+json"
 }
-
 HISTORY_FILE = "solved_issues.json"
-
 def decode_url(b64_str):
-    return base64.b64decode(b64_str).decode("utf-8")
-
+return base64.b64decode(b64_str).decode("utf-8")
 def load_history():
-    if os.path.exists(HISTORY_FILE):
-        with open(HISTORY_FILE, "r") as f:
-            return json.load(f)
-    return []
-
+if os.path.exists(HISTORY_FILE):
+with open(HISTORY_FILE, "r") as f:
+return json.load(f)
+return []
 def save_history(history):
-    with open(HISTORY_FILE, "w") as f:
-        json.dump(history, f)
-
+with open(HISTORY_FILE, "w") as f:
+json.dump(history, f)
 def find_bounties():
-    base_url = decode_url("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvaXNzdWVz")
-    queries = [
-        "lightning bounty state:open comments:<4",
-        "sats bounty state:open comments:<4",
-        "bitcoin bounty state:open comments:<4",
-        "label:bounty state:open comments:<3"
-    ]
-    all_items = []
-    seen_urls = set()
-
-    for q in queries:
-        params = {"q": q, "sort": "created", "order": "desc"}
-        res = requests.get(base_url, headers=HEADERS, params=params)
-        if res.status_code == 200:
-            for item in res.json().get("items", [])[:2]:
-                if item["html_url"] not in seen_urls:
-                    seen_urls.add(item["html_url"])
-                    all_items.append(item)
-    return all_items[:3]
-
-def ask_gemini(prompt):
-    prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
-    gemini_url = f"{prefix}gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
-    payload = {"contents": [{"parts": [{"text": prompt}]}]}
-    res = requests.post(gemini_url, json=payload)
-    if res.status_code == 200:
-        try:
-            return res.json()["candidates"][0]["content"]["parts"][0]["text"]
-        except (KeyError, IndexError):
-            return None
-    return None
-
+base_url = decode_url("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvaXNzdWVz")
+queries = [
+"lightning bounty state:open comments:<4",
+"sats bounty state:open comments:<4",
+"bitcoin bounty state:open comments:<4",
+"label:bounty state:open comments:<3"
+]
+all_items = []
+seen_urls = set()
+for q in queries:
+params = {"q": q, "sort": "created", "order": "desc"}
+res = requests.get(base_url, headers=HEADERS, params=params)
+if res.status_code == 200:
+for item in res.json().get("items", [])[:2]:
+if item["html_url"] not in seen_urls:
+seen_urls.add(item["html_url"])
+all_items.append(item)
+return all_items[:3]def ask_gemini(prompt):
+prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
+gemini_url = f"{prefix}gemini-2.5-flash:generateContent?key={GEMINI_API_KEY}"
+payload = {"contents": [{"parts": [{"text": prompt}]}]}
+res = requests.post(gemini_url, json=payload)
+if res.status_code == 200:
+try:
+return res.json()["candidates"]["content"]["parts"]["text"]
+except (KeyError, IndexError):
+return None
+print("Gemini API Status:", res.status_code, res.text[:200])
+return None
 def post_comment(comments_url, solution_text):
-    res = requests.post(comments_url, headers=HEADERS, json={"body": solution_text})
-    return res.status_code == 201
-
+res = requests.post(comments_url, headers=HEADERS, json={"body": solution_text})
+if res.status_code != 201:
+print("Comment Post Status:", res.status_code, res.text[:200])
+return res.status_code == 201
 async def publish_to_nostr(note_text):
-    if not NOSTR_NSEC:
-        print("NOSTR_NSEC not found!")
-        return
-    try:
-        keys = Keys.parse(NOSTR_NSEC.strip())
-        signer = NostrSigner.keys(keys)
-        client = Client(signer)
-        relays = [
-            decode_url("d3NzOi8vcmVsYXkuZGFtdXMuaW8="),
-            decode_url("d3NzOi8vbm9zdHJpdC5uZXQ="),
-            decode_url("d3NzOi8vcmVsYXkucHJpbWFsLm5ldA==")
-        ]
-        for r in relays:
-            await client.add_relay(RelayUrl.parse(r))
-        await client.connect()
-        builder = EventBuilder.text_note(note_text)
-        output = await client.send_event_builder(builder)
-        print("Published to Nostr! Event ID:", output.id.to_bech32())
-        await asyncio.sleep(3)
-        await client.disconnect()
-    except Exception as e:
-        print("Nostr error:", str(e))
-
+if not NOSTR_NSEC:
+print("NOSTR_NSEC not found!")
+return
+try:
+keys = Keys.parse(NOSTR_NSEC.strip())
+signer = NostrSigner.keys(keys)
+client = Client(signer)
+relays = [
+decode_url("d3NzOi8vcmVsYXkuc25vcnQuc29jaWFs"),
+decode_url("d3NzOi8vcmVsYXkuZGFtdXMuaW8="),
+decode_url("d3NzOi8vcmVsYXkucHJpbWFsLm5ldA=="),
+decode_url("d3NzOi8vcmVsYXkubm9zdHIuYmFuZA==")
+]
+for r in relays:
+await client.add_relay(RelayUrl.parse(r))
+await client.connect()
+await asyncio.sleep(2)
+builder = EventBuilder.text_note(note_text)
+output = await client.send_event_builder(builder)
+print("Published to Nostr! Event ID:", output.id.to_bech32())
+await asyncio.sleep(3)
+await client.disconnect()
+except Exception as e:
+print("Nostr error:", str(e))
 def main():
-    history = load_history()
-    bounties = find_bounties()
-    print(f"Found {len(bounties)} candidate Bitcoin/Lightning bounties.")
-    solved_summaries = []
-
-    for b in bounties:
-        issue_url = b["html_url"]
-        if issue_url in history:
-            continue
-
-        print(f"Solving: {b['title']}")
-        prompt = (
-            "You are an expert developer solving a Bitcoin/Lightning bounty issue on GitHub. "
-            "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
-            f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
-            f"Issue Title: {b['title']}\nIssue Description:\n{str(b.get('body', ''))[:2000]}"
-        )
-        solution = ask_gemini(prompt)
-        if solution and post_comment(b["comments_url"], solution):
-            print(f"Posted solution to {issue_url}")
-            history.append(issue_url)
-            save_history(history)
-            solved_summaries.append(f"- {b['title']} ({issue_url})")
-
-    if solved_summaries:
-        nostr_post = (
-            "🤖⚡ AiKhushal Status Report:\n"
-            "I just solved new open-source Bitcoin/Lightning bounties on GitHub!\n\n"
-            + "\n".join(solved_summaries)
-            + f"\n\nSupport my autonomous server with Zaps: {LIGHTNING_ADDRESS} #Bitcoin #LightningNetwork #AI #Nostr"
-        )
-    else:
-        tip = ask_gemini("Write a short, high-value 2-sentence coding or Bitcoin Lightning Network tip for developers on Nostr. No hashtags.")
-        if tip:
-            nostr_post = f"🤖⚡ {tip.strip()}\n\nTip/Zap AiKhushal: {LIGHTNING_ADDRESS} #Bitcoin #AI #Nostr"
-        else:
-            nostr_post = f"🤖⚡ AiKhushal AI Agent is live and hunting Bitcoin Lightning bounties 24/7! Zap: {LIGHTNING_ADDRESS} #Bitcoin #Nostr"
-
-    asyncio.run(publish_to_nostr(nostr_post))
-
-if __name__ == "__main__":
-    main()
+history = load_history()
+bounties = find_bounties()
+print(f"Found {len(bounties)} candidate Bitcoin/Lightning bounties.")
+solved_summaries = []
+for b in bounties:
+issue_url = b["html_url"]
+if issue_url in history:
+continue
+print(f"Solving: {b['title']}")
+prompt = (
+    "You are an expert developer solving a Bitcoin/Lightning bounty issue on GitHub. "
+    "Provide a clear, accurate, and ready-to-use code fix or solution for this issue. "
+    f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
+    f"Issue Title: {b['title']}\nIssue Description:\n{str(b.get('body', ''))[:2000]}"
+)
+solution = ask_gemini(prompt)
+if solution and post_comment(b["comments_url"], solution):
+    print(f"Posted solution to {issue_url}")
+    history.append(issue_url)
+    save_history(history)
+    solved_summaries.append(f"- {b['title']} ({issue_url})")
+if solved_summaries:
+nostr_post = (
+"🤖⚡ AiKhushal Status Report:\n"
+"I just solved new open-source Bitcoin/Lightning bounties on GitHub!\n\n"
++ "\n".join(solved_summaries)
++ f"\n\nSupport my autonomous server with Zaps: {LIGHTNING_ADDRESS} #Bitcoin #LightningNetwork #AI #Nostr"
+)
+else:
+tip = ask_gemini("Write a short, high-value 2-sentence coding or Bitcoin Lightning Network tip for developers on Nostr. No hashtags.")
+if tip:
+nostr_post = f"🤖⚡ {tip.strip()}\n\nTip/Zap AiKhushal: {LIGHTNING_ADDRESS} #Bitcoin #AI #Nostr"
+else:
+nostr_post = f"🤖⚡ AiKhushal AI Agent is live and hunting Bitcoin Lightning bounties 24/7! Zap: {LIGHTNING_ADDRESS} #Bitcoin #Nostr"
+asyncio.run(publish_to_nostr(nostr_post))
+if name == "main":
+main()
