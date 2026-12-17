@@ -1,10 +1,9 @@
 import os
 import json
-import time
 import base64
 import asyncio
 import requests
-from nostr_sdk import Keys, Client, EventBuilder, RelayUrl
+from nostr_sdk import Keys, Client, EventBuilder, RelayUrl, NostrSigner
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 LIGHTNING_ADDRESS = os.environ.get("LIGHTNING_ADDRESS")
@@ -70,11 +69,12 @@ def post_comment(comments_url, solution_text):
 
 async def publish_to_nostr(note_text):
     if not NOSTR_NSEC:
-        print("NOSTR_NSEC not found, skipping Nostr post.")
+        print("NOSTR_NSEC not found!")
         return
     try:
         keys = Keys.parse(NOSTR_NSEC.strip())
-        client = Client()
+        signer = NostrSigner.keys(keys)
+        client = Client(signer)
         relays = [
             decode_url("d3NzOi8vcmVsYXkuZGFtdXMuaW8="),
             decode_url("d3NzOi8vbm9zdHJpdC5uZXQ="),
@@ -84,10 +84,10 @@ async def publish_to_nostr(note_text):
             await client.add_relay(RelayUrl.parse(r))
         await client.connect()
         builder = EventBuilder.text_note(note_text)
-        await client.send_event_builder(builder)
-        await asyncio.sleep(2)
+        output = await client.send_event_builder(builder)
+        print("Published to Nostr! Event ID:", output.id.to_bech32())
+        await asyncio.sleep(3)
         await client.disconnect()
-        print("Successfully published post to Nostr!")
     except Exception as e:
         print("Nostr error:", str(e))
 
@@ -116,7 +116,6 @@ def main():
             save_history(history)
             solved_summaries.append(f"- {b['title']} ({issue_url})")
 
-    # Nostr पर पोस्ट तैयार करना
     if solved_summaries:
         nostr_post = (
             "🤖⚡ AiKhushal Status Report:\n"
@@ -129,10 +128,9 @@ def main():
         if tip:
             nostr_post = f"🤖⚡ {tip.strip()}\n\nTip/Zap AiKhushal: {LIGHTNING_ADDRESS} #Bitcoin #AI #Nostr"
         else:
-            nostr_post = None
+            nostr_post = f"🤖⚡ AiKhushal AI Agent is live and hunting Bitcoin Lightning bounties 24/7! Zap: {LIGHTNING_ADDRESS} #Bitcoin #Nostr"
 
-    if nostr_post:
-        asyncio.run(publish_to_nostr(nostr_post))
+    asyncio.run(publish_to_nostr(nostr_post))
 
 if __name__ == "__main__":
     main()
