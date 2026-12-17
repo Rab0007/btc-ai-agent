@@ -56,7 +56,7 @@ def find_bounties():
 def ask_gemini(prompt):
     prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
     # लॉग्स में बताए गए नए मॉडल का उपयोग
-    gemini_url = f"{prefix}gemini-3.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+    gemini_url = f"{prefix}gemini-2.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     res = requests.post(gemini_url, json=payload)
     if res.status_code == 200:
