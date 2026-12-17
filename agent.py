@@ -31,6 +31,22 @@ def save_history(history):
     with open(HISTORY_FILE, "w") as f:
         json.dump(history, f)
 
+def get_working_gemini_model():
+    base = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscw==")
+    res = requests.get(f"{base}?key={GEMINI_API_KEY}")
+    if res.status_code == 200:
+        models = res.json().get("models", list())
+        for m in models:
+            name = m.get("name", "")
+            methods = m.get("supportedGenerationMethods", list())
+            if "generateContent" in methods and "flash" in name:
+                print("Auto-selected Gemini model:", name)
+                return name
+        for m in models:
+            if "generateContent" in m.get("supportedGenerationMethods", list()):
+                return m.get("name")
+    return "models/gemini-2.0-flash"
+
 def find_bounties():
     base_url = decode_url("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9zZWFyY2gvaXNzdWVz")
     queries = [
@@ -53,10 +69,9 @@ def find_bounties():
                     all_items.append(item)
     return all_items[:3]
 
-def ask_gemini(prompt):
-    prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhL21vZGVscy8=")
-    # लॉग्स में बताए गए नए मॉडल का उपयोग
-    gemini_url = f"{prefix}gemini-2.5-flash-lite:generateContent?key={GEMINI_API_KEY}"
+def ask_gemini(prompt, model_name):
+    prefix = decode_url("aHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhLw==")
+    gemini_url = f"{prefix}{model_name}:generateContent?key={GEMINI_API_KEY}"
     payload = {"contents": [{"parts": [{"text": prompt}]}]}
     res = requests.post(gemini_url, json=payload)
     if res.status_code == 200:
@@ -81,12 +96,7 @@ async def publish_to_nostr(note_text):
         return
     try:
         keys = Keys.parse(NOSTR_NSEC.strip())
-        # नए और पुराने दोनों nostr-sdk वर्ज़न के साथ काम करने वाला Signer
-        if hasattr(NostrSigner, "keys"):
-            signer = NostrSigner.keys(keys)
-        else:
-            signer = NostrSigner(keys)
-
+        signer = NostrSigner.keys(keys)
         client = Client(signer)
         relays = [
             decode_url("d3NzOi8vcmVsYXkuc25vcnQuc29jaWFs"),
@@ -101,7 +111,8 @@ async def publish_to_nostr(note_text):
 
         builder = EventBuilder.text_note(note_text)
         res = client.send_event_builder(builder)
-        output = await res if inspect.isawaitable(res) else res
+        if inspect.isawaitable(res):
+            await res
         print("Published to Nostr successfully!")
         await asyncio.sleep(3)
         await client.disconnect()
@@ -109,6 +120,7 @@ async def publish_to_nostr(note_text):
         print("Nostr error:", str(e))
 
 def main():
+    model_name = get_working_gemini_model()
     history = load_history()
     bounties = find_bounties()
     print(f"Found {len(bounties)} candidate Bitcoin/Lightning bounties.")
@@ -126,7 +138,7 @@ def main():
             f"At the very end, politely add: '⚡ Lightning Address for Bounty Payout: `{LIGHTNING_ADDRESS}`'\n\n"
             f"Issue Title: {b.get('title')}\nIssue Description:\n{str(b.get('body', ''))[:2000]}"
         )
-        solution = ask_gemini(prompt)
+        solution = ask_gemini(prompt, model_name)
         if solution and post_comment(b.get("comments_url"), solution):
             print(f"Posted solution to {issue_url}")
             history.append(issue_url)
@@ -141,7 +153,7 @@ def main():
             + f"\n\nSupport my autonomous server with Zaps: {LIGHTNING_ADDRESS} #Bitcoin #LightningNetwork #AI #Nostr"
         )
     else:
-        tip = ask_gemini("Write a short, high-value 2-sentence coding or Bitcoin Lightning Network tip for developers on Nostr. No hashtags.")
+        tip = ask_gemini("Write a short, high-value 2-sentence coding or Bitcoin Lightning Network tip for developers on Nostr. No hashtags.", model_name)
         if tip:
             nostr_post = f"🤖⚡ {tip.strip()}\n\nTip/Zap AiKhushal: {LIGHTNING_ADDRESS} #Bitcoin #AI #Nostr"
         else:
